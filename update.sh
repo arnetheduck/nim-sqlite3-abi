@@ -8,10 +8,10 @@ git diff --exit-code -- . ':(exclude)update.sh' > /dev/null || { echo "Commit ch
 
 # https://www.sqlite.org/download.html
 MAJOR="${1:-3}"
-MINOR="${2:-54}"
-PATCH="${3:-1}"
+MINOR="${2:-55}"
+PATCH="${3:-0}"
 YEAR="${4:-2026}"
-HASH="${5:-92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30}"
+HASH="${5:-d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214}"
 
 VER_INT="$(printf "%d%02d%02d00" "$MAJOR" "$MINOR" "$PATCH")"
 

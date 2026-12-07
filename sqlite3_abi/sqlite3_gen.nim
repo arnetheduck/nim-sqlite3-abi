@@ -27,12 +27,12 @@ else:
   {.pragma: sqlitedecl, cdecl, gcsafe, raises: [].}
 {.compile: "sqlite3_abi/sqlite3.c".}
 const
-  SQLITE_VERSION* = "3.54.1"
-  SQLITE_VERSION_NUMBER* = 3054001
-  SQLITE_SOURCE_ID* = "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
-  SQLITE_SCM_BRANCH* = "branch-3.54"
-  SQLITE_SCM_TAGS* = "release version-3.54.1"
-  SQLITE_SCM_DATETIME* = "2026-10-16T14:45:20.546Z"
+  SQLITE_VERSION* = "3.55.0"
+  SQLITE_VERSION_NUMBER* = 3055000
+  SQLITE_SOURCE_ID* = "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
+  SQLITE_SCM_BRANCH* = "trunk"
+  SQLITE_SCM_TAGS* = "release major-release version-3.55.0"
+  SQLITE_SCM_DATETIME* = "2026-12-07T14:18:39.794Z"
   SQLITE_OK* = 0
   SQLITE_ERROR* = 1
   SQLITE_INTERNAL* = 2
@@ -62,6 +62,7 @@ const
   SQLITE_NOTADB* = 26
   SQLITE_NOTICE* = 27
   SQLITE_WARNING* = 28
+  SQLITE_MOVED* = 29
   SQLITE_ROW* = 100
   SQLITE_DONE* = 101
   SQLITE_ERROR_MISSING_COLLSEQ* = (
@@ -380,7 +381,8 @@ const
   SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE* = 1021
   SQLITE_DBCONFIG_ENABLE_COMMENTS* = 1022
   SQLITE_DBCONFIG_FP_DIGITS* = 1023
-  SQLITE_DBCONFIG_MAX* = 1023
+  SQLITE_DBCONFIG_VDBE_TRACE* = 1024
+  SQLITE_DBCONFIG_MAX* = 1024
   SQLITE_SETLK_BLOCK_ON_CONNECT* = 0x00000001
   SQLITE_DENY* = 1
   SQLITE_IGNORE* = 2
@@ -436,6 +438,7 @@ const
   SQLITE_LIMIT_PARSER_DEPTH* = 12
   SQLITE_LIMIT_SCHEMA* = 13
   SQLITE_LIMIT_TRIGGER_STEPS* = 14
+  SQLITE_LIMIT_CTES* = 15
   SQLITE_PREPARE_PERSISTENT* = 0x00000001
   SQLITE_PREPARE_NORMALIZE* = 0x00000002
   SQLITE_PREPARE_NO_VTAB* = 0x00000004
@@ -538,7 +541,9 @@ const
   SQLITE_TESTCTRL_LOGEST* = 33
   SQLITE_TESTCTRL_USELONGDOUBLE* = 34
   SQLITE_TESTCTRL_ATOF* = 34
-  SQLITE_TESTCTRL_LAST* = 34
+  SQLITE_TESTCTRL_EXPIRE_STMTS* = 35
+  SQLITE_TESTCTRL_FP_DIGITS* = 36
+  SQLITE_TESTCTRL_LAST* = 36
   SQLITE_COPY* = 0
   SQLITE_XFER* = 1
   SQLITE_FINISH* = 2
@@ -3688,7 +3693,7 @@ proc sqlite3_bind_blob*(a1: ptr sqlite3_stmt; a2: cint; a3: pointer; n: cint;
                                                                                   ##  * ^ (1) A destructor to dispose of the BLOB or string after SQLite has finished
                                                                                   ##  * with it may be passed. ^It is called to dispose of the BLOB or string even
                                                                                   ##  * if the call to the bind API fails, except the destructor is not called if
-                                                                                  ##  * the third parameter is a NULL pointer or the fourth parameter is negative.
+                                                                                  ##  * the third parameter is a NULL pointer or the fifth parameter is negative.
                                                                                   ##  * ^ (2) The special constant, [SQLITE_STATIC], may be passed to indicate that
                                                                                   ##  * the application remains responsible for disposing of the object. ^In this
                                                                                   ##  * case, the object and the provided pointer to it must remain valid until
@@ -4228,7 +4233,7 @@ proc sqlite3_column_blob*(a1: ptr sqlite3_stmt; iCol: cint): pointer {.importc,
            ##  * <tr><td> INTEGER  <td>   BLOB    <td> Same as INTEGER->TEXT
            ##  * <tr><td>  FLOAT   <td> INTEGER   <td> [CAST] to INTEGER
            ##  * <tr><td>  FLOAT   <td>   TEXT    <td> ASCII rendering of the float
-           ##  * <tr><td>  FLOAT   <td>   BLOB    <td> [CAST] to BLOB
+           ##  * <tr><td>  FLOAT   <td>   BLOB    <td> Same as FLOAT->TEXT
            ##  * <tr><td>  TEXT    <td> INTEGER   <td> [CAST] to INTEGER
            ##  * <tr><td>  TEXT    <td>  FLOAT    <td> [CAST] to REAL
            ##  * <tr><td>  TEXT    <td>   BLOB    <td> No change
@@ -5318,6 +5323,10 @@ proc sqlite3_sleep*(a1: cint): cint {.importc, sqlitedecl.}
                                                       ##  * at all. ^In SQLite version 3.42.0 and later, a negative
                                                       ##  * argument passed into sqlite3_sleep() is changed to zero before it is relayed
                                                       ##  * down into the xSleep method of the VFS.
+                                                      ##  *
+                                                      ##  * The maximum sleep time is 2147483 milliseconds (about 35 minutes and
+                                                      ##  * 47 seconds).  If the argument to sqlite3_sleep() is greater than 2147483,
+                                                      ##  * the sleep time is capped at 2147483 milliseconds.
                                                       ## ```
 proc sqlite3_win32_set_directory*(`type`: culong; zValue: pointer): cint {.
     importc, sqlitedecl.}
@@ -6334,6 +6343,14 @@ proc sqlite3_vfs_find*(zVfsName: cstring): ptr sqlite3_vfs {.importc, sqlitedecl
                                                                              ##  * ^Unregister a VFS with the sqlite3_vfs_unregister() interface.
                                                                              ##  * ^(If the default VFS is unregistered, another VFS is chosen as
                                                                              ##  * the default.  The choice for the new VFS is arbitrary.)^
+                                                                             ##  *
+                                                                             ##  * ^Unregistering a VFS only removes it from the list searched by
+                                                                             ##  * sqlite3_vfs_find().  ^Database connections that were opened using
+                                                                             ##  * that VFS continue to use it.  VFS objects are not reference counted,
+                                                                             ##  * so the application must not destroy or otherwise invalidate an
+                                                                             ##  * [sqlite3_vfs] object, nor any memory it depends on, until every
+                                                                             ##  * database connection that uses it has been closed.  Violating this
+                                                                             ##  * rule results in undefined behavior.
                                                                              ## ```
 proc sqlite3_vfs_register*(a1: ptr sqlite3_vfs; makeDflt: cint): cint {.importc,
     sqlitedecl.}
@@ -8162,7 +8179,7 @@ proc sqlite3_serialize*(db: ptr sqlite3; zSchema: cstring; piSize: ptr int64;
                                                                      ##  *
                                                                      ##  * A call to sqlite3_serialize(D,S,P,F) might return NULL even if the
                                                                      ##  * SQLITE_SERIALIZE_NOCOPY bit is omitted from argument F if a memory
-                                                                     ##  * allocation error occurs.
+                                                                     ##  * allocation or I/O error occurs.
                                                                      ##  *
                                                                      ##  * This interface is omitted if SQLite is compiled with the
                                                                      ##  * [SQLITE_OMIT_DESERIALIZE] option.
